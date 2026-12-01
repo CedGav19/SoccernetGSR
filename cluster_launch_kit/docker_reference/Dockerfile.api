@@ -1,0 +1,214 @@
+# =============================================================================
+#  Dockerfile.api — SoccerNet-GSR Pipeline API (DGX Spark / NGC 25.03)
+# -----------------------------------------------------------------------------
+#  PROBLÈMES CONNUS AVEC NGC 25.03 et solutions appliquées :
+#
+#  1. PIP_CONSTRAINT=/etc/pip/constraint.txt (nouveau depuis 25.03)
+#     → Verrouille dill==0.3.9, numpy==2.4.4, opencv, etc.
+#     → Solution : on patch le fichier constraint.txt AVANT tout pip install
+#
+#  2. dill==0.3.9 (NGC) vs dill<0.3.9 (datasets)
+#     → Solution : retirer dill du constraint.txt, installer dill==0.3.8.1
+#
+#  3. numpy==2.4.4 (NGC) vs opencv préinstallé compilé avec NumPy 1.x
+#     → Solution : réinstaller opencv-python-headless>=4.10 (wheel NumPy 2.x)
+#
+#  4. torchreid setup.py importe cv2 + torch au moment du build pip
+#     → Solution : cv2 fonctionnel AVANT l'install de torchreid
+#
+#  5. unsloth/unsloth_zoo : --no-deps obligatoire (xformers incompatible NGC)
+#
+#  Build:
+#    docker build -f Dockerfile.api -t soccernet-gsr-api .
+#
+#  Run:
+#    docker run --rm --gpus all --ipc=host -p 8000:8000 \
+#      -e MINIO_ENDPOINT=minio.host:9000 \
+#      -e MINIO_ACCESS_KEY=minioadmin \
+#      -e MINIO_SECRET_KEY=minioadmin \
+#      -e MINIO_BUCKET=videos \
+#      -e DB_HOST=postgres.host \
+#      -e DB_PORT=5432 \
+#      -e DB_NAME=soccernet \
+#      -e DB_USER=postgres \
+#      -e DB_PASSWORD=secret \
+#      -v $HOME/.cache:/root/.cache \
+#      soccernet-gsr-api
+# =============================================================================
+
+ARG BASE_IMAGE=nvcr.io/nvidia/pytorch:25.08-py3
+FROM ${BASE_IMAGE}
+
+LABEL org.opencontainers.image.title="soccernet-gsr-pipeline-api"
+
+# ── CUDA JIT workarounds for DGX Spark (GB10, sm_121) ─────────────────────────
+# NGC 25.03 ne connaît pas sm_121 → nvrtc échoue à JIT-compiler les kernels
+# Triton/Flash-Attention de Qwen3-VL et autres modèles. NGC 25.08 = premier
+# release avec support Blackwell GB10 stable.
+ENV FLASH_ATTENTION_SKIP_CUDA_BUILD=TRUE \
+    TORCH_CUDA_ARCH_LIST=12.1 \
+    CUDA_CACHE_DISABLE=0 \
+    PYTORCH_JIT=1 \
+    PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
+# ── System deps ───────────────────────────────────────────────────────────────
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git \
+        ffmpeg \
+        libgl1 \
+        libglib2.0-0 \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# ── Patch NGC constraint.txt ──────────────────────────────────────────────────
+# NGC introduit /etc/pip/constraint.txt qui verrouille les versions, et
+# PIP_CONSTRAINT pointe dessus → TOUTES les commandes pip respectent ce fichier.
+#
+# Packages retirés (override autorisé) :
+#   - dill       : NGC impose ==0.3.9, datasets exige <0.3.9
+#   - opencv-*   : on installe nous-mêmes opencv-python-headless<4.10
+#
+# Packages ajoutés (contraintes globales) :
+#   - numpy<2                    : torch NGC 25.08 compilé contre NumPy 1.x → ABI
+#                                  incompatible avec numpy 2.x au runtime
+#   - opencv-python-headless<4.10 : versions 4.10+ exigent numpy>=2 (incompatible)
+#   - scikit-image<0.24          : 0.24+ exige numpy>=2
+RUN sed -i \
+        -e '/^dill/d' \
+        -e '/^opencv/d' \
+        /etc/pip/constraint.txt && \
+    echo "numpy<2" >> /etc/pip/constraint.txt && \
+    echo "opencv-python-headless<4.10" >> /etc/pip/constraint.txt && \
+    echo "scikit-image<0.24" >> /etc/pip/constraint.txt && \
+    echo ">>> Constraint.txt patché — contenu :" && \
+    cat /etc/pip/constraint.txt | head -20
+
+# ── Upgrade pip ───────────────────────────────────────────────────────────────
+RUN python -m pip install --no-cache-dir --upgrade pip
+
+# ── FIX 1 : dill compatible datasets ─────────────────────────────────────────
+# datasets>=3.0 exige dill>=0.3.0,<0.3.9 → on installe 0.3.8.
+RUN python -m pip install --no-cache-dir --force-reinstall --no-deps "dill==0.3.8"
+
+# ── FIX 2 : NumPy < 2 (compatibilité ABI avec torch NGC 25.08) ───────────────
+# NGC 25.08 livre numpy 2.4.4 par défaut MAIS son torch a été compilé contre
+# NumPy 1.x (incohérence NVIDIA). Au runtime, torch.from_numpy échoue avec
+# "Numpy is not available". On downgrade explicitement numpy en 1.26.x.
+RUN python -m pip install --no-cache-dir --force-reinstall --no-deps "numpy<2"
+
+# ── FIX 3 : opencv compatible NumPy 1.x ──────────────────────────────────────
+# opencv-python-headless >= 4.10 exige numpy >= 2 → incompatible avec FIX 2.
+# Les wheels 4.9.x ont des binaires compatibles numpy 1.x (ABI stable).
+RUN python -m pip install --no-cache-dir --force-reinstall --no-deps \
+        "opencv-python-headless>=4.9,<4.10"
+
+# ── Deps projet (requirements.txt filtré) ────────────────────────────────────
+WORKDIR /app
+COPY SoccernetGSR/requirements.txt /tmp/requirements.txt
+
+# Filtrage du requirements.txt :
+#   - unsloth/unsloth_zoo : installés séparément avec --no-deps (xformers conflict)
+#   - opencv-python       : on garde uniquement opencv-python-headless (fix NumPy 2.x
+#                           déjà installé ci-dessus). Avoir les deux casse cv2.
+#   - skimage             : stub PyPI obsolète qui ne fait qu'afficher une erreur.
+#                           Le vrai package (scikit-image) est installé plus bas.
+RUN grep -vE "^(unsloth|opencv-python([^-]|$)|skimage)" /tmp/requirements.txt > /tmp/requirements_filtered.txt && \
+    python -m pip install --no-cache-dir -r /tmp/requirements_filtered.txt && \
+    rm /tmp/requirements.txt /tmp/requirements_filtered.txt
+
+# ── Deps API + ML ────────────────────────────────────────────────────────────
+# Installés en un seul layer pour minimiser les couches Docker et
+# permettre au resolver pip de gérer les interdépendances en une passe.
+RUN python -m pip install --no-cache-dir \
+        minio \
+        fastapi \
+        "uvicorn[standard]" \
+        psycopg2-binary \
+        werkzeug \
+        pyyaml \
+        scikit-image \
+        seaborn \
+        gdown \
+        ftfy \
+        regex \
+        "datasets>=3.0.0,<4.0.0" \
+        "transformers>=4.40.0,<5.0.0" \
+        "huggingface_hub>=0.20.0" \
+        "accelerate>=0.28.0" \
+        "trl>=0.7.0,<2.0.0" \
+        "peft>=0.10.0,<0.19.0" \
+        "qwen-vl-utils>=0.0.11" \
+        "git+https://github.com/openai/CLIP.git"
+
+# ── torchreid ────────────────────────────────────────────────────────────────
+# Non disponible sur PyPI. setup.py importe torch + cv2 pour résoudre la version
+# → cv2 (fix 2) et torch (NGC) doivent être fonctionnels avant cet appel.
+# --no-deps            : évite de réinstaller torch/torchvision depuis PyPI.
+# --no-build-isolation : réutilise l'env courant (torch+cv2+Cython déjà dispo)
+#                        au lieu d'un env de build vierge où setup.py planterait.
+RUN python -m pip install --no-cache-dir --no-deps --no-build-isolation \
+        "git+https://github.com/KaiyangZhou/deep-person-reid.git"
+
+# ── bitsandbytes ─────────────────────────────────────────────────────────────
+# Dépendance d'unsloth. Installé séparément car unsloth utilise --no-deps.
+RUN python -m pip install --no-cache-dir "bitsandbytes>=0.43.0"
+
+# ── unsloth + unsloth_zoo ────────────────────────────────────────────────────
+# --no-deps obligatoire : unsloth tire xformers qui entre en conflit avec
+# les versions NGC de torch/triton/transformer-engine.
+RUN python -m pip install --no-cache-dir --no-deps \
+        "unsloth==2025.10.1" \
+        "unsloth_zoo==2025.10.2"
+
+# ── Patch torch.load (compatibilité anciens checkpoints) ─────────────────────
+# Certains checkpoints du projet sont sauvegardés sans weights_only=True.
+# On patche via sitecustomize.py pour éviter de modifier le code applicatif.
+RUN SITE_DIR=$(python -c "import site; print(site.getsitepackages()[0])") && \
+    printf '%s\n' \
+        'import torch' \
+        '_orig_torch_load = torch.load' \
+        'def _patched_load(*args, **kwargs):' \
+        '    kwargs.setdefault("weights_only", False)' \
+        '    return _orig_torch_load(*args, **kwargs)' \
+        'torch.load = _patched_load' \
+        > "$SITE_DIR/sitecustomize.py"
+
+# ── Vérification rapide des imports critiques ────────────────────────────────
+# Fail fast au build si une dépendance majeure est cassée.
+# Commenté par défaut pour ne pas alourdir le build ; décommenter pour debug.
+RUN python -c "import cv2, torch, datasets, torchreid, fastapi, minio, psycopg2, werkzeug; print('OK')"
+
+# ── Code projet ───────────────────────────────────────────────────────────────
+COPY SoccernetGSR/ ./SoccernetGSR/
+
+# Symlink attendu par les imports relatifs du projet (../../code/SoccernetGSR)
+RUN mkdir -p /app/code && ln -sfn /app/SoccernetGSR /app/code/SoccernetGSR
+
+# Installation du package en mode éditable (requis par inference_soccernetGSR.py)
+# setup.py compile les extensions C++ YOLOX qui ont besoin de torch au build
+# --no-build-isolation : permet à pip de réutiliser l'env avec torch déjà installé
+RUN cd /app/SoccernetGSR && pip install --no-cache-dir --no-build-isolation -e .
+
+# ── Variables d'environnement runtime ─────────────────────────────────────────
+ENV DATA_DIR=/app/SoccernetGSR/data \
+    CONFIG_PATH=/app/SoccernetGSR/configs/config.yaml \
+    MINIO_ENDPOINT=uefa.mont.priv:9000 \
+    MINIO_BUCKET=videos \
+    MINIO_SECURE=false \
+    FRAME_FPS=25 \
+    DB_HOST=uefa.mont.priv \
+    DB_PORT=5432 \
+    DB_NAME=fatigue \
+    DB_USER=admin \
+    DB_PASSWORD=password123 \
+    PYTHONUNBUFFERED=1 \
+    # Désactive la sécurité weights_only de torch (backup du patch sitecustomize)
+    TORCH_FORCE_WEIGHTS_ONLY_LOAD=0 \
+    TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 \
+    TRITON_PTXAS_PATH=/usr/local/cuda/bin/ptxas \
+    UNSLOTH_COMPILE_DISABLE=1
+VOLUME ["/app/SoccernetGSR/data"]
+EXPOSE 8000
+
+CMD ["python", "SoccernetGSR/jersey_model/api_finetune.py"]

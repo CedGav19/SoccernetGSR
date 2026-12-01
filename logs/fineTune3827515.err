@@ -1,0 +1,71 @@
+environment: line 5: __conda_exe: command not found
+Traceback (most recent call last):
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/connection.py", line 204, in _new_conn
+    sock = connection.create_connection(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/util/connection.py", line 85, in create_connection
+    raise err
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/util/connection.py", line 73, in create_connection
+    sock.connect(sa)
+TimeoutError: [Errno 110] Connection timed out
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/connectionpool.py", line 787, in urlopen
+    response = self._make_request(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/connectionpool.py", line 493, in _make_request
+    conn.request(
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/connection.py", line 500, in request
+    self.endheaders()
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/http/client.py", line 1333, in endheaders
+    self._send_output(message_body, encode_chunked=encode_chunked)
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/http/client.py", line 1093, in _send_output
+    self.send(msg)
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/http/client.py", line 1037, in send
+    self.connect()
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/connection.py", line 331, in connect
+    self.sock = self._new_conn()
+                ^^^^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/connection.py", line 213, in _new_conn
+    raise ConnectTimeoutError(
+urllib3.exceptions.ConnectTimeoutError: (<HTTPConnection(host='uefa.mont.priv', port=8080) at 0x7efd3d7daf00>, 'Connection to uefa.mont.priv timed out. (connect timeout=None)')
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/requests/adapters.py", line 644, in send
+    resp = conn.urlopen(
+           ^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/connectionpool.py", line 841, in urlopen
+    retries = retries.increment(
+              ^^^^^^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/urllib3/util/retry.py", line 535, in increment
+    raise MaxRetryError(_pool, url, reason) from reason  # type: ignore[arg-type]
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+urllib3.exceptions.MaxRetryError: HTTPConnectionPool(host='uefa.mont.priv', port=8080): Max retries exceeded with url: /verified_predictions/seg_5min_003 (Caused by ConnectTimeoutError(<HTTPConnection(host='uefa.mont.priv', port=8080) at 0x7efd3d7daf00>, 'Connection to uefa.mont.priv timed out. (connect timeout=None)'))
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/cgavage/KIST-gamestate/SoccernetGSR/jersey_model/fineTune.py", line 176, in <module>
+    main()
+  File "/home/cgavage/KIST-gamestate/SoccernetGSR/jersey_model/fineTune.py", line 105, in main
+    response = requests.get(API_URL)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/requests/api.py", line 73, in get
+    return request("get", url, params=params, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/requests/api.py", line 59, in request
+    return session.request(method=method, url=url, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/requests/sessions.py", line 589, in request
+    resp = self.send(prep, **send_kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/requests/sessions.py", line 703, in send
+    r = adapter.send(request, **kwargs)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/cgavage/anaconda3/envs/SoccernetGSR/lib/python3.12/site-packages/requests/adapters.py", line 665, in send
+    raise ConnectTimeout(e, request=request)
+requests.exceptions.ConnectTimeout: HTTPConnectionPool(host='uefa.mont.priv', port=8080): Max retries exceeded with url: /verified_predictions/seg_5min_003 (Caused by ConnectTimeoutError(<HTTPConnection(host='uefa.mont.priv', port=8080) at 0x7efd3d7daf00>, 'Connection to uefa.mont.priv timed out. (connect timeout=None)'))

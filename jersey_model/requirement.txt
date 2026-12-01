@@ -1,0 +1,14 @@
+# Base IA et traitement de tenseurs
+torch
+numpy<2.0.0
+
+# Modèle Qwen3.5-VL
+transformers @ git+https://github.com/huggingface/transformers
+qwen-vl-utils
+accelerate
+
+# Traitement d'images et données
+opencv-python-headless
+Pillow
+requests
+tqdm

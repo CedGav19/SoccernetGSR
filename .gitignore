@@ -1,0 +1,63 @@
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# ===== Secrets =====
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# ===== Données (SoccerNet, vidéos, archives) =====
+/data/
+/datasets/
+/SoccerNet/
+*.zip
+*.tar
+*.tar.gz
+*.mp4
+*.avi
+*.mkv
+*.mov
+
+# ===== Poids de modèles =====
+/pretrained_models/
+/checkpoints/
+/weights/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.engine
+*.safetensors
+*.h5
+
+# ===== Sorties d'expériences (Hydra, TrackLab, loggers) =====
+/outputs/
+/multirun/
+/runs/
+/wandb/
+/mlruns/
+/lightning_logs/
+*.pklz
+*.log
+
+# ===== IDE / OS =====
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp

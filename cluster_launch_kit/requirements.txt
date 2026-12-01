@@ -1,0 +1,43 @@
+scikit-learn
+albumentations
+tqdm
+pandas
+numpy
+loguru
+h5py
+Pillow
+six
+scipy
+opencv-python
+matplotlib
+yacs
+gdown
+imageio
+tabulate
+pycocotools
+thop
+easydict
+natsort
+Cython
+open-clip-torch
+transformers
+timm
+pyyaml
+lapx
+ptflops
+einops
+unsloth
+unsloth_zoo
+tensorboard
+mplsoccer
+ftfy
+regex
+cython_bbox
+ninja
+rich
+
+# RTMPose back-facing gate for CLIP jersey IDs (pose_orientation.py).
+# onnxruntime-based: no mmcv/mmdet/mmpose compile needed on the cluster image.
+# Use onnxruntime-gpu instead of plain onnxruntime for GPU inference.
+rtmlib
+onnxruntime-gpu
